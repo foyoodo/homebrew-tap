@@ -1,6 +1,6 @@
 cask "cove" do
-  version "0.7.0-rc.5"
-  sha256 "7ec7c4e35a3ad4cd7963fd9a441b2b7d8a1b9feed7ad40f5dac45c88095021b2"
+  version "0.7.0-rc.6"
+  sha256 "855cd9ad94a2993ff90d7bf001891fe1aba63807be5a73f4db8eab873b4f91ee"
 
   url "https://github.com/foyoodo/Cove/releases/download/v#{version}/Cove-#{version}-darwin-arm64.zip"
   name "Cove"
