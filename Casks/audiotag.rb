@@ -1,9 +1,9 @@
 cask "audiotag" do
   arch arm: "arm64", intel: "universal"
 
-  version "0.1.0"
-  sha256 arm:   "d798f86ffaefb5a0d7cd8f8f4e8eaac54141757b2acba779c7bee952fa356950",
-         intel: "a1fa74171bc5d177135e9d8670c78453c2729910ab27b32face902614d18bc85"
+  version "0.1.1"
+  sha256 arm:   "6e263138f0cee41e16527c031d45f87d2f3e724eb5a3787cf6296f9a6e2fd16a",
+         intel: "af706e6e5e1c39e9eec47a2ac57901436ba04817daadf6c575007bf9c73e97fb"
 
   url "https://github.com/foyoodo/AudioTag/releases/download/v#{version}/AudioTag-#{version}-#{arch}.zip"
   name "AudioTag"
