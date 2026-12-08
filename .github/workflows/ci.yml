@@ -42,12 +42,12 @@ jobs:
               return 0
             fi
 
-            # github_latest calls /releases/latest. That endpoint is 404 until a
-            # stable release exists, and brew audit turns the 404 into an
-            # exception that hides every later check. Tolerate only that failure,
-            # then run the rest of the strict online audit.
+            # github_latest calls /releases/latest. Until a stable release exists,
+            # /releases/latest returns 404 (older Homebrew throws HTTPNotFoundError)
+            # or livecheck retrieves '' (newer Homebrew). Tolerate only that
+            # failure, then run the rest of the strict online audit.
             problems="$(printf '%s\n' "${audit_output}" | grep -E '^[[:space:]]+\*' || true)"
-            other="$(printf '%s\n' "${problems}" | grep -v 'HTTPNotFoundError' || true)"
+            other="$(printf '%s\n' "${problems}" | grep -Ev "HTTPNotFoundError|differs from '' retrieved by livecheck\." || true)"
             if [[ -z "${problems}" || -n "${other}" ]]; then
               echo "brew audit failed for ${token}."
               return 1
