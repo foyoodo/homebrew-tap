@@ -195,6 +195,10 @@ def checksum_for_zip(release: dict, zip_name: str, use_sha256_asset: bool) -> tu
     zip_asset = asset_named(release, zip_name)
     if not zip_asset or not zip_asset.get("browser_download_url"):
         raise FileNotFoundError(f"release {release.get('tag_name')} has no {zip_name}")
+    digest = zip_asset.get("digest")
+    if isinstance(digest, str) and digest.startswith("sha256:"):
+        if parsed := parse_sha256(digest.removeprefix("sha256:")):
+            return parsed, "release digest"
     if use_sha256_asset:
         sha_name = zip_name + ".sha256"
         sha_asset = asset_named(release, sha_name)
