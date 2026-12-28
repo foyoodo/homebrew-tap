@@ -2,8 +2,9 @@
 """Point casks in this tap at the upstream GitHub releases they should install.
 
 Casks:
-  * cove     — foyoodo/Cove, arm64 zip (checksum from a .sha256 asset when present)
-  * audiotag — foyoodo/AudioTag, arm64 zip on Apple Silicon and universal zip on Intel
+  * cove      — foyoodo/Cove, arm64 zip (checksum from a .sha256 asset when present)
+  * audiotag  — foyoodo/AudioTag, arm64 zip on Apple Silicon and universal zip on Intel
+  * codenotch — foyoodo/codenotch, arm64 zip (checksum from a .sha256 asset when present)
 
 Selection for each repo:
   * the latest stable (non-prerelease) release, when one exists
@@ -72,6 +73,14 @@ CASKS = [
         arm_zip="AudioTag-{version}-arm64.zip",
         intel_zip="AudioTag-{version}-universal.zip",
         sha256_asset=False,
+        required=False,
+    ),
+    CaskSpec(
+        token="codenotch",
+        repo="foyoodo/codenotch",
+        arm_zip="Codenotch-{version}-darwin-arm64.zip",
+        intel_zip=None,
+        sha256_asset=True,
         required=False,
     ),
 ]
