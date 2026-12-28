@@ -2,22 +2,94 @@ name: CI
 
 on:
   push:
+    paths-ignore:
+      - 'README.md'
   pull_request:
+    paths-ignore:
+      - 'README.md'
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  audit:
-    name: brew style and audit
+  ci:
+    name: Style, audit, and install smoke test
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Style and audit the casks
+      - name: Require an Apple Silicon runner
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          echo "uname -m=${arch}"
+          test "${arch}" = "arm64"
+
+      - name: Check update script syntax
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python3 -m py_compile scripts/update-cask.py
+
+      - name: Detect target casks
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          all_casks() {
+            for file in Casks/*.rb; do
+              test -f "${file}" || continue
+              basename "${file}" .rb
+            done | sort | tr '\n' ' ' | sed 's/[[:space:]]*$//'
+          }
+
+          run_all=false
+          changed=""
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            run_all=true
+          elif [[ "${EVENT_NAME}" == "pull_request" && -n "${PR_BASE}" ]]; then
+            changed="$(git diff --name-only "${PR_BASE}...${HEAD_SHA}")"
+          elif [[ "${EVENT_NAME}" == "push" && -n "${PUSH_BEFORE}" && "${PUSH_BEFORE}" != "0000000000000000000000000000000000000000" ]]; then
+            changed="$(git diff --name-only "${PUSH_BEFORE}...${HEAD_SHA}")"
+          else
+            run_all=true
+          fi
+
+          if [[ "${run_all}" == "false" ]] && printf '%s\n' "${changed}" | grep -qE '^(\.github/workflows/ci\.yml|audit_exceptions/|scripts/)'; then
+            run_all=true
+          fi
+
+          if [[ "${run_all}" == "true" ]]; then
+            casks="$(all_casks)"
+          else
+            casks="$(
+              printf '%s\n' "${changed}" \
+                | sed -n 's#^Casks/\([^/]*\)\.rb$#\1#p' \
+                | while read -r token; do
+                    test -f "Casks/${token}.rb" && printf '%s\n' "${token}"
+                  done \
+                | sort -u | tr '\n' ' ' | sed 's/[[:space:]]*$//'
+            )"
+          fi
+
+          echo "Target casks: ${casks:-<none>}"
+          echo "casks=${casks}" >> "$GITHUB_OUTPUT"
+
+      - name: Style, audit, and install smoke test
+        if: steps.detect.outputs.casks != ''
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_ENV_HINTS: "1"
@@ -26,6 +98,7 @@ jobs:
           # while audit checks GitHub releases. The workflow token is enough.
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
           GH_TOKEN: ${{ github.token }}
+          TARGET_CASKS: ${{ steps.detect.outputs.casks }}
         run: |
           set -euo pipefail
           brew tap foyoodo/tap "$GITHUB_WORKSPACE"
@@ -64,165 +137,52 @@ jobs:
               --jq '.assets[].name' 2>/dev/null | grep -qx "${asset}"
           }
 
-          # Homebrew 6+ will not load an untrusted third-party tap.
-          brew trust --cask foyoodo/tap/cove
-          brew trust --cask foyoodo/tap/audiotag
-          brew trust --cask foyoodo/tap/codenotch
-          brew style "${repo}/Casks/cove.rb" "${repo}/Casks/audiotag.rb" "${repo}/Casks/codenotch.rb"
+          for token in ${TARGET_CASKS}; do
+            version="$(sed -n 's/^  version "\(.*\)"/\1/p' "${repo}/Casks/${token}.rb" | head -1)"
+            case "${token}" in
+              cove)
+                github_repo="foyoodo/Cove"
+                asset="Cove-${version}-darwin-arm64.zip"
+                app_name="Cove"
+                ;;
+              audiotag)
+                github_repo="foyoodo/AudioTag"
+                asset="AudioTag-${version}-arm64.zip"
+                app_name="AudioTag"
+                ;;
+              codenotch)
+                github_repo="foyoodo/codenotch"
+                asset="Codenotch-${version}-darwin-arm64.zip"
+                app_name="Codenotch"
+                ;;
+              *)
+                echo "Unknown cask token '${token}'; add its metadata mapping in .github/workflows/ci.yml."
+                exit 1
+                ;;
+            esac
 
-          audit_online cove
+            # Homebrew 6+ will not load an untrusted third-party tap.
+            brew trust --cask "foyoodo/tap/${token}"
+            brew style "${repo}/Casks/${token}.rb"
 
-          audiotag_version="$(sed -n 's/^  version "\(.*\)"/\1/p' "${repo}/Casks/audiotag.rb" | head -1)"
-          if release_has_asset foyoodo/AudioTag "v${audiotag_version}" "AudioTag-${audiotag_version}-arm64.zip"; then
-            audit_online audiotag
-          else
-            echo "No AudioTag GitHub Release asset for v${audiotag_version}; auditing offline."
-            brew audit --cask --strict foyoodo/tap/audiotag
-          fi
-
-          codenotch_version="$(sed -n 's/^  version "\(.*\)"/\1/p' "${repo}/Casks/codenotch.rb" | head -1)"
-          if release_has_asset foyoodo/codenotch "v${codenotch_version}" "Codenotch-${codenotch_version}-darwin-arm64.zip"; then
-            audit_online codenotch
-          else
-            echo "No Codenotch GitHub Release asset for v${codenotch_version}; auditing offline."
-            brew audit --cask --strict foyoodo/tap/codenotch
-          fi
-
-  install-cove:
-    name: Install Cove smoke test
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Require an Apple Silicon runner
-        run: |
-          set -euo pipefail
-          arch="$(uname -m)"
-          echo "uname -m=${arch}"
-          test "${arch}" = "arm64"
-
-      - name: Install the cask and check quarantine
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          brew tap foyoodo/tap "$GITHUB_WORKSPACE"
-          # Fully qualified install also trusts the cask; trust first so a
-          # short-name lookup cannot fail if brew loads the tap early.
-          brew trust --cask foyoodo/tap/cove
-          brew install --cask --appdir=/Applications foyoodo/tap/cove
-          app="/Applications/Cove.app"
-          test -d "${app}"
-          test -x "${app}/Contents/MacOS/Cove"
-          echo "Installed ${app}"
-          file "${app}/Contents/MacOS/Cove"
-          attrs="$(xattr -r "${app}" || true)"
-          printf '%s\n' "${attrs}"
-          if printf '%s\n' "${attrs}" | grep -q 'com.apple.quarantine'; then
-            echo "com.apple.quarantine is still set on ${app}"
-            exit 1
-          fi
-          echo "No quarantine attribute on ${app}"
-
-  install-audiotag:
-    name: Install AudioTag smoke test
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Require an Apple Silicon runner
-        run: |
-          set -euo pipefail
-          arch="$(uname -m)"
-          echo "uname -m=${arch}"
-          test "${arch}" = "arm64"
-
-      - name: Install the cask and check quarantine
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          brew tap foyoodo/tap "$GITHUB_WORKSPACE"
-          brew trust --cask foyoodo/tap/audiotag
-
-          repo="$(brew --repository foyoodo/tap)"
-          version="$(sed -n 's/^  version "\(.*\)"/\1/p' "${repo}/Casks/audiotag.rb" | head -1)"
-          if ! gh api "repos/foyoodo/AudioTag/releases/tags/v${version}" \
-              --jq '.assets[].name' 2>/dev/null | grep -qx "AudioTag-${version}-arm64.zip"; then
-            echo "No AudioTag-${version}-arm64.zip on GitHub Release v${version}; skipping install."
-            exit 0
-          fi
-
-          brew install --cask --appdir=/Applications foyoodo/tap/audiotag
-          app="/Applications/AudioTag.app"
-          test -d "${app}"
-          test -x "${app}/Contents/MacOS/AudioTag"
-          echo "Installed ${app}"
-          file "${app}/Contents/MacOS/AudioTag"
-          attrs="$(xattr -r "${app}" || true)"
-          printf '%s\n' "${attrs}"
-          if printf '%s\n' "${attrs}" | grep -q 'com.apple.quarantine'; then
-            echo "com.apple.quarantine is still set on ${app}"
-            exit 1
-          fi
-          echo "No quarantine attribute on ${app}"
-
-  install-codenotch:
-    name: Install Codenotch smoke test
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - name: Check out
-        uses: actions/checkout@v7
-
-      - name: Require an Apple Silicon runner
-        run: |
-          set -euo pipefail
-          arch="$(uname -m)"
-          echo "uname -m=${arch}"
-          test "${arch}" = "arm64"
-
-      - name: Install the cask and check quarantine
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
-          HOMEBREW_NO_ANALYTICS: "1"
-          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          brew tap foyoodo/tap "$GITHUB_WORKSPACE"
-          brew trust --cask foyoodo/tap/codenotch
-
-          repo="$(brew --repository foyoodo/tap)"
-          version="$(sed -n 's/^  version "\(.*\)"/\1/p' "${repo}/Casks/codenotch.rb" | head -1)"
-          if ! gh api "repos/foyoodo/codenotch/releases/tags/v${version}" \
-              --jq '.assets[].name' 2>/dev/null | grep -qx "Codenotch-${version}-darwin-arm64.zip"; then
-            echo "No Codenotch-${version}-darwin-arm64.zip on GitHub Release v${version}; skipping install."
-            exit 0
-          fi
-
-          brew install --cask --appdir=/Applications foyoodo/tap/codenotch
-          app="/Applications/Codenotch.app"
-          test -d "${app}"
-          test -x "${app}/Contents/MacOS/Codenotch"
-          echo "Installed ${app}"
-          file "${app}/Contents/MacOS/Codenotch"
-          attrs="$(xattr -r "${app}" || true)"
-          printf '%s\n' "${attrs}"
-          if printf '%s\n' "${attrs}" | grep -q 'com.apple.quarantine'; then
-            echo "com.apple.quarantine is still set on ${app}"
-            exit 1
-          fi
-          echo "No quarantine attribute on ${app}"
+            if release_has_asset "${github_repo}" "v${version}" "${asset}"; then
+              audit_online "${token}"
+              brew install --cask --appdir=/Applications "foyoodo/tap/${token}"
+              app="/Applications/${app_name}.app"
+              test -d "${app}"
+              test -x "${app}/Contents/MacOS/${app_name}"
+              echo "Installed ${app}"
+              file "${app}/Contents/MacOS/${app_name}"
+              attrs="$(xattr -r "${app}" || true)"
+              printf '%s\n' "${attrs}"
+              if printf '%s\n' "${attrs}" | grep -q 'com.apple.quarantine'; then
+                echo "com.apple.quarantine is still set on ${app}"
+                exit 1
+              fi
+              echo "No quarantine attribute on ${app}"
+              brew uninstall --cask "foyoodo/tap/${token}"
+            else
+              echo "No ${asset} on GitHub Release v${version}; auditing offline and skipping install."
+              brew audit --cask --strict "foyoodo/tap/${token}"
+            fi
+          done
