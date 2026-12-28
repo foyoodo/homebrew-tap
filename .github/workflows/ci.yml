@@ -111,7 +111,7 @@ jobs:
           audit_online() {
             local token="$1"
             set +e
-            audit_output="$(brew audit --cask --strict --online --os=macos --arch=all --except=min_os,rosetta "foyoodo/tap/${token}" 2>&1)"
+            audit_output="$(brew audit --cask --strict --online --os=tahoe --arch=all --except=min_os,rosetta "foyoodo/tap/${token}" 2>&1)"
             audit_status=$?
             set -e
             printf '%s\n' "${audit_output}"
@@ -130,7 +130,7 @@ jobs:
               return 1
             fi
             echo "No stable ${token} release yet. Repeating audit without the livecheck version check."
-            brew audit --cask --strict --online --os=macos --arch=all --except=min_os,rosetta,livecheck_version "foyoodo/tap/${token}"
+            brew audit --cask --strict --online --os=tahoe --arch=all --except=min_os,rosetta,livecheck_version "foyoodo/tap/${token}"
           }
 
           release_has_asset() {
@@ -172,6 +172,6 @@ jobs:
               audit_online "${token}"
             else
               echo "No ${asset} on GitHub Release v${version}; running offline strict audit."
-              brew audit --cask --strict --os=macos --arch=all "foyoodo/tap/${token}"
+              brew audit --cask --strict --os=tahoe --arch=all "foyoodo/tap/${token}"
             fi
           done
