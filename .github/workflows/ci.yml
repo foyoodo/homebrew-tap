@@ -144,10 +144,6 @@ jobs:
           for token in ${TARGET_CASKS}; do
             version="$(sed -n 's/^  version "\(.*\)"/\1/p' "${repo}/Casks/${token}.rb" | head -1)"
             case "${token}" in
-              cove)
-                github_repo="foyoodo/Cove"
-                asset="Cove-${version}-darwin-arm64.zip"
-                ;;
               audiotag)
                 github_repo="foyoodo/AudioTag"
                 asset="AudioTag-${version}-arm64.zip"

@@ -2,7 +2,6 @@
 """Point casks in this tap at the upstream GitHub releases they should install.
 
 Casks:
-  * cove      — foyoodo/Cove, arm64 zip (checksum from a .sha256 asset when present)
   * audiotag  — foyoodo/AudioTag, arm64 zip on Apple Silicon and universal zip on Intel
   * codenotch — foyoodo/codenotch, arm64 zip (checksum from a .sha256 asset when present)
 
@@ -11,7 +10,7 @@ Selection for each repo:
   * otherwise the newest published release, including a prerelease
 
 The script only rewrites version and sha256. It does not commit.
-A missing AudioTag release is skipped so Cove updates still run.
+A missing release or asset skips that cask so other updates still run.
 """
 
 from __future__ import annotations
@@ -59,14 +58,6 @@ class CaskSpec:
 
 
 CASKS = [
-    CaskSpec(
-        token="cove",
-        repo="foyoodo/Cove",
-        arm_zip="Cove-{version}-darwin-arm64.zip",
-        intel_zip=None,
-        sha256_asset=True,
-        required=True,
-    ),
     CaskSpec(
         token="audiotag",
         repo="foyoodo/AudioTag",
