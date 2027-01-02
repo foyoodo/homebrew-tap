@@ -1,6 +1,6 @@
 cask "codenotch" do
-  version "1.29.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  version "1.29.1"
+  sha256 "6bfbab892c24578b7f3c154a9d7c027c34798fc11ea4256f69adeba520564a3d"
 
   url "https://github.com/foyoodo/codenotch/releases/download/v#{version}/Codenotch-#{version}-darwin-arm64.zip"
   name "Codenotch"
